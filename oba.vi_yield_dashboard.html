@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snowbird Yield Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; color: #333; }
+  .header { background: linear-gradient(135deg, #1a237e, #283593); color: #fff; padding: 20px 32px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .header h1 { font-size: 22px; font-weight: 600; }
+  .header .subtitle { font-size: 13px; opacity: 0.8; }
+  .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+  .card { background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); padding: 24px; margin-bottom: 20px; }
+  .card h2 { font-size: 16px; color: #1a237e; margin-bottom: 16px; border-bottom: 2px solid #e8eaf6; padding-bottom: 8px; }
+  .upload-area { border: 2px dashed #90caf9; border-radius: 10px; padding: 32px; text-align: center; cursor: pointer; transition: all 0.2s; background: #f5f8ff; }
+  .upload-area:hover { border-color: #1a237e; background: #e8eaf6; }
+  .upload-area input { display: none; }
+  .upload-area .icon { font-size: 36px; margin-bottom: 8px; }
+  .upload-area p { color: #666; font-size: 14px; }
+  .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 20px; }
+  .stat-card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); text-align: center; }
+  .stat-card .value { font-size: 28px; font-weight: 700; color: #1a237e; }
+  .stat-card .label { font-size: 12px; color: #888; margin-top: 4px; }
+  .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+  .chart-box { position: relative; height: 300px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { background: #e8eaf6; color: #1a237e; padding: 10px 12px; text-align: left; font-weight: 600; position: sticky; top: 0; }
+  td { padding: 8px 12px; border-bottom: 1px solid #eee; }
+  tr:hover td { background: #f5f8ff; }
+  .badge-fail { background: #ffcdd2; color: #c62828; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .badge-pass { background: #c8e6c9; color: #2e7d32; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .fail-row { background: #fff8f8; }
+  .fail-input { width: 100%; padding: 6px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 12px; }
+  .fail-input:focus { outline: none; border-color: #1a237e; }
+  .btn { padding: 6px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s; }
+  .btn-primary { background: #1a237e; color: #fff; }
+  .btn-primary:hover { background: #283593; }
+  .btn-danger { background: #c62828; color: #fff; }
+  .btn-danger:hover { background: #b71c1c; }
+  .btn-sm { padding: 4px 10px; font-size: 11px; }
+  .btn-export { background: #2e7d32; color: #fff; }
+  .btn-export:hover { background: #1b5e20; }
+</style>
+<style>
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+  .tab { padding: 8px 20px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; font-weight: 600; background: #e8eaf6; color: #666; transition: all 0.2s; }
+  .tab.active { background: #1a237e; color: #fff; }
+  .import-log { max-height: 120px; overflow-y: auto; font-size: 12px; color: #666; background: #fafafa; border-radius: 6px; padding: 8px 12px; margin-top: 12px; }
+  .import-log .entry { padding: 2px 0; border-bottom: 1px solid #f0f0f0; }
+  .import-log .entry:last-child { border: none; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .toolbar select { padding: 6px 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; }
+  /* Login Modal */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+  .modal-overlay.hidden { display: none; }
+  .modal { background: #fff; border-radius: 14px; padding: 36px 32px; width: 400px; max-width: 90vw; box-shadow: 0 8px 32px rgba(0,0,0,0.2); text-align: center; }
+  .modal h2 { font-size: 20px; color: #1a237e; margin-bottom: 6px; }
+  .modal p { font-size: 14px; color: #666; margin-bottom: 24px; }
+  .modal .role-btns { display: flex; gap: 12px; justify-content: center; }
+  .modal .role-btn { flex: 1; padding: 16px 12px; border: 2px solid #e0e0e0; border-radius: 10px; cursor: pointer; background: #fff; transition: all 0.2s; }
+  .modal .role-btn:hover { border-color: #1a237e; background: #f5f8ff; }
+  .modal .role-btn .icon { font-size: 32px; margin-bottom: 6px; }
+  .modal .role-btn .name { font-size: 14px; font-weight: 600; color: #333; }
+  .modal .role-btn .desc { font-size: 11px; color: #999; margin-top: 2px; }
+  .modal .pw-section { margin-top: 20px; display: none; }
+  .modal .pw-section input { width: 100%; padding: 10px 14px; border: 2px solid #ddd; border-radius: 8px; font-size: 14px; text-align: center; }
+  .modal .pw-section input:focus { outline: none; border-color: #1a237e; }
+  .modal .pw-error { color: #c62828; font-size: 12px; margin-top: 6px; display: none; }
+  .modal .pw-section .btn { margin-top: 12px; width: 100%; padding: 10px; }
+  .user-badge { display: inline-block; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .user-badge.eero { background: #e3f2fd; color: #1565c0; }
+  .user-badge.luxshare { background: #fff3e0; color: #e65100; }
+  .btn-logout { background: rgba(255,255,255,0.2); color: #fff; border: 1px solid rgba(255,255,255,0.3); padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 11px; margin-top: 4px; }
+  .btn-logout:hover { background: rgba(255,255,255,0.3); }
+  /* Project navigation tabs */
+  .project-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; background: #fff; padding: 12px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.07); align-items: center; }
+  .project-nav-label { font-size: 13px; font-weight: 700; color: #1a237e; margin-right: 8px; }
+  .project-tab { padding: 8px 18px; border: 2px solid #e0e0e0; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s; background: #fafafa; color: #555; }
+  .project-tab:hover { border-color: #6a1b9a; color: #6a1b9a; background: #f3e5f5; }
+  .project-tab.active { border-color: #6a1b9a; background: #6a1b9a; color: #fff; }
+  /* Cloud buttons */
+  .btn-cloud { padding: 6px 16px; border: 1px solid rgba(255,255,255,0.4); border-radius: 6px; cursor: pointer; font-size: 12px; background: transparent; color: #fff; transition: all 0.2s; }
+  .btn-cloud:hover { background: rgba(255,255,255,0.15); }
+  .btn-cloud.saving { background: rgba(255,152,0,0.3); border-color: #ff9800; }
+  .btn-cloud.saved { background: rgba(76,175,80,0.3); border-color: #4caf50; }
+  .cloud-status { font-size: 11px; color: rgba(255,255,255,0.7); margin-top: 4px; }
+  /* Duplicate warning modal */
+  .dup-modal { background: #fff; border-radius: 14px; padding: 32px; width: 500px; max-width: 90vw; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+  .dup-modal h3 { color: #c62828; font-size: 18px; margin-bottom: 12px; }
+  .dup-modal p { font-size: 14px; color: #555; margin-bottom: 8px; }
+  .dup-modal .dup-list { background: #fff3e0; border-radius: 8px; padding: 12px; margin: 12px 0; max-height: 200px; overflow-y: auto; font-size: 13px; }
+  .dup-modal .dup-item { padding: 4px 0; border-bottom: 1px solid #ffe0b2; }
+  .dup-modal .modal-actions { display: flex; gap: 12px; margin-top: 20px; justify-content: flex-end; }
+  .btn-cancel { padding: 8px 24px; border: 2px solid #ddd; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; font-weight: 600; color: #666; }
+  .btn-cancel:hover { background: #f5f5f5; }
+</style>
+</head>
+<body>
+
+<!-- Login Modal -->
+<div class="modal-overlay" id="loginModal">
+  <div class="modal">
+    <h2>🔐 Welcome</h2>
+    <p>Snowbird Yield Dashboard — Please select your role</p>
+    <div class="role-btns" id="roleBtns">
+      <div class="role-btn" onclick="selectRole('luxshare')">
+        <div class="icon">🏭</div>
+        <div class="name">Luxshare</div>
+        <div class="desc">Employee</div>
+      </div>
+      <div class="role-btn" onclick="selectRole('eero')">
+        <div class="icon">📡</div>
+        <div class="name">eero</div>
+        <div class="desc">Employee</div>
+      </div>
+    </div>
+    <div class="pw-section" id="pwSection">
+      <p style="font-size:13px;color:#333;margin-bottom:8px">🔑 Enter eero password:</p>
+      <input type="password" id="pwInput" placeholder="Password" onkeydown="if(event.key==='Enter')verifyPassword()">
+      <div class="pw-error" id="pwError">Incorrect password. Please try again.</div>
+      <button class="btn btn-primary" onclick="verifyPassword()">Login</button>
+      <button class="btn btn-sm" style="background:#eee;margin-top:8px;width:100%;padding:8px" onclick="backToRoles()">← Back</button>
+    </div>
+  </div>
+</div>
+
+<!-- Duplicate Warning Modal -->
+<div class="modal-overlay hidden" id="dupModal">
+  <div class="dup-modal">
+    <h3>⚠️ Trùng ngày dữ liệu</h3>
+    <p>Các ngày sau đã tồn tại trong database cho project <strong id="dupProjectName"></strong>:</p>
+    <div class="dup-list" id="dupList"></div>
+    <p style="color:#c62828; font-weight:600;">Dữ liệu sẽ KHÔNG được ghi để tránh trùng lặp.</p>
+    <p style="font-size:12px; color:#888;">Nếu muốn cập nhật, hãy xóa dữ liệu cũ trước rồi upload lại.</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="closeDupModal()">Đóng</button>
+    </div>
+  </div>
+</div>
+
+<div class="header">
+  <div>
+    <h1>📊 Snowbird Yield Dashboard</h1>
+    <div class="subtitle">Project ER006 — Yield Tracking & Fail Analysis</div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button class="btn-cloud" id="btnCloud" onclick="loadFromCloud()" title="Load from cloud database">☁️ Load from Cloud</button>
+    <div class="cloud-status" id="cloudStatus"></div>
+  </div>
+  <div style="text-align:right">
+    <div id="dataInfo" style="font-size:12px;opacity:0.8">No data loaded</div>
+    <div id="userInfo" style="margin-top:4px"></div>
+  </div>
+</div>
+
+<div class="container">
+  <!-- Project Navigation Tabs (shown when cloud has multiple projects) -->
+  <div class="project-nav" id="projectNav" style="display:none;">
+    <span class="project-nav-label">📁 Projects:</span>
+  </div>
+
+  <!-- Upload -->
+  <div class="card">
+    <h2>📁 Import Yield Data (.xlsx)</h2>
+    <div class="upload-area" id="uploadArea">
+      <div class="icon">📊</div>
+      <p>Kéo thả file Excel vào đây hoặc click để chọn file</p>
+      <p style="font-size:12px;color:#999;margin-top:4px">Hỗ trợ nhiều file cùng lúc — dữ liệu sẽ được tích lũy</p>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" multiple>
+    </div>
+    <div class="import-log" id="importLog" style="display:none"></div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row" id="statsRow" style="display:none">
+    <div class="stat-card"><div class="value" id="statDays">0</div><div class="label">Ngày dữ liệu</div></div>
+    <div class="stat-card"><div class="value" id="statTotal">0</div><div class="label">Tổng Pass</div></div>
+    <div class="stat-card"><div class="value" id="statFail">0</div><div class="label">Tổng Fail</div></div>
+    <div class="stat-card"><div class="value" id="statYield">—</div><div class="label">Overall FPY</div></div>
+    <div class="stat-card"><div class="value" id="statOpen">0</div><div class="label">Fail chưa có RC</div></div>
+  </div>
+
+  <!-- Charts -->
+  <div class="card" id="chartCard" style="display:none">
+    <h2>📈 Yield Trend</h2>
+    <div class="toolbar">
+      <select id="chartProcess"><option value="ALL">Tất cả trạm</option></select>
+    </div>
+    <div class="charts-grid">
+      <div class="card" style="margin:0;box-shadow:none;padding:12px">
+        <h2 style="font-size:14px">FPY by Date</h2>
+        <div class="chart-box"><canvas id="yieldChart"></canvas></div>
+      </div>
+      <div class="card" style="margin:0;box-shadow:none;padding:12px">
+        <h2 style="font-size:14px">Pass / Fail by Date</h2>
+        <div class="chart-box"><canvas id="volumeChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Data Table -->
+  <div class="card" id="tableCard" style="display:none">
+    <h2>📋 Daily Data</h2>
+    <div class="toolbar">
+      <select id="tableProcess"><option value="ALL">Tất cả trạm</option></select>
+      <button class="btn btn-export" onclick="exportData()">⬇ Export CSV</button>
+      <button class="btn btn-danger btn-sm" id="btnClearAll" onclick="clearAllData()" style="display:none">🗑 Xóa tất cả dữ liệu</button>
+    </div>
+    <div class="table-wrap">
+      <table id="dataTable">
+        <thead><tr><th>Date</th><th>Model</th><th>Line</th><th>Process</th><th>Pass</th><th>Fail</th><th>FPY</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Fail Issues -->
+  <div class="card" id="failCard" style="display:none">
+    <h2>⚠️ Fail Issues — Root Cause & Action</h2>
+    <div class="toolbar">
+      <select id="failFilter">
+        <option value="ALL">Tất cả</option>
+        <option value="OPEN">Chưa có Root Cause</option>
+        <option value="CLOSED">Đã có Root Cause</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table id="failTable">
+        <thead><tr><th>Date</th><th>Process</th><th>Fail Qty</th><th>Root Cause</th><th>Action</th><th>Status</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== SUPABASE CONFIG =====
+const SUPABASE_URL = 'https://gibylbbwocoucqwdaqkq.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdpYnlsYmJ3b2NvdWNxd2RhcWtxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ0MjA5ODYsImV4cCI6MjA4OTk5Njk4Nn0.aNL4dEPjTl_7OovXqfFs0EBo1PuNMrpulko3TzQ9tZo';
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+function setCloudStatus(msg, type) {
+  const el = document.getElementById('cloudStatus');
+  const btn = document.getElementById('btnCloud');
+  el.textContent = msg;
+  btn.className = 'btn-cloud' + (type === 'saving' ? ' saving' : type === 'saved' ? ' saved' : '');
+}
+
+// ===== DUPLICATE DATE CHECK =====
+async function checkDuplicateDates(projectName, newDates) {
+  try {
+    const { data: existing, error } = await supabaseClient
+      .from('yield_data')
+      .select('date')
+      .eq('project_name', projectName)
+      .not('date', 'is', null);
+    if (error) throw error;
+    if (!existing || existing.length === 0) return [];
+    const existingDates = new Set(existing.map(r => r.date));
+    return [...new Set(newDates.filter(d => existingDates.has(d)))];
+  } catch (err) {
+    console.error('Duplicate check error:', err);
+    return [];
+  }
+}
+
+function showDupModal(projectName, dupDates) {
+  document.getElementById('dupProjectName').textContent = projectName;
+  document.getElementById('dupList').innerHTML = dupDates.map(d => `<div class="dup-item">📅 ${d}</div>`).join('');
+  document.getElementById('dupModal').classList.remove('hidden');
+}
+function closeDupModal() { document.getElementById('dupModal').classList.add('hidden'); }
+
+// ===== SAVE TO SUPABASE =====
+async function saveToSupabase(projectName, dateStr, rows) {
+  setCloudStatus('Checking for duplicates...', 'saving');
+  try {
+    const dupDates = await checkDuplicateDates(projectName, [dateStr]);
+    if (dupDates.length > 0) {
+      setCloudStatus(`⚠ Ngày ${dateStr} đã tồn tại — không ghi dữ liệu`, '');
+      showDupModal(projectName, dupDates);
+      return;
+    }
+    setCloudStatus('Saving to cloud...', 'saving');
+    const dbRows = rows.map(r => ({
+      project_name: projectName,
+      date: dateStr,
+      model: r.model,
+      line: r.line,
+      process: r.process,
+      pass_qty: r.pass,
+      fail_qty: r.fail,
+      fpy: r.fpy
+    }));
+    for (let i = 0; i < dbRows.length; i += 500) {
+      const batch = dbRows.slice(i, i + 500);
+      const { error } = await supabaseClient.from('yield_data').insert(batch);
+      if (error) throw error;
+    }
+    setCloudStatus(`✓ Saved ${dbRows.length} records for ${dateStr}`, 'saved');
+  } catch (err) {
+    console.error('Supabase save error:', err);
+    setCloudStatus('⚠ Save failed: ' + (err.message || err), '');
+  }
+}
+
+// ===== LOAD FROM SUPABASE =====
+let allProjectNames = [];
+let currentCloudProject = null;
+
+async function loadFromCloud() {
+  setCloudStatus('Loading projects...', 'saving');
+  try {
+    const { data: allRows, error } = await supabaseClient
+      .from('yield_data')
+      .select('project_name')
+      .order('project_name');
+    if (error) throw error;
+    if (!allRows || allRows.length === 0) {
+      setCloudStatus('No data in cloud yet. Upload an Excel file first.', '');
+      return;
+    }
+    const uniqueProjects = [...new Set(allRows.map(r => r.project_name))];
+    allProjectNames = uniqueProjects;
+    if (uniqueProjects.length === 1) {
+      await loadProjectFromCloud(uniqueProjects[0]);
+    } else {
+      buildProjectNav(null);
+      setCloudStatus(`${uniqueProjects.length} projects found. Select one above.`, '');
+    }
+  } catch (err) {
+    console.error('Cloud load error:', err);
+    setCloudStatus('⚠ Load failed: ' + (err.message || err), '');
+  }
+}
+
+async function loadProjectFromCloud(projectName) {
+  setCloudStatus(`Loading ${projectName}...`, 'saving');
+  currentCloudProject = projectName;
+  try {
+    const { data: rows, error } = await supabaseClient
+      .from('yield_data')
+      .select('*')
+      .eq('project_name', projectName)
+      .order('date');
+    if (error) throw error;
+    // Replace local data with cloud data for this project
+    yieldData = rows.map(r => ({
+      date: r.date, model: r.model || '', line: r.line || '',
+      process: r.process || '', pass: r.pass_qty || 0, fail: r.fail_qty || 0,
+      fpy: r.fpy || 0
+    }));
+    save();
+    buildProjectNav(projectName);
+    refreshAll();
+    setCloudStatus(`✓ Loaded ${rows.length} records for ${projectName}`, 'saved');
+  } catch (err) {
+    console.error('Cloud load error:', err);
+    setCloudStatus('⚠ Load failed: ' + (err.message || err), '');
+  }
+}
+
+function buildProjectNav(activeProject) {
+  const nav = document.getElementById('projectNav');
+  if (allProjectNames.length <= 1) { nav.style.display = 'none'; return; }
+  nav.style.display = 'flex';
+  nav.innerHTML = '<span class="project-nav-label">📁 Projects:</span>';
+  allProjectNames.forEach(p => {
+    const tab = document.createElement('div');
+    tab.className = 'project-tab' + (p === activeProject ? ' active' : '');
+    tab.textContent = p;
+    tab.onclick = () => loadProjectFromCloud(p);
+    nav.appendChild(tab);
+  });
+}
+</script>
+
+<script>
+// ===== STATE =====
+const DB_KEY = 'snowbird_yield_data';
+const DB_FAIL_KEY = 'snowbird_fail_issues';
+const EERO_PW = 'pqe123';
+let currentRole = sessionStorage.getItem('snowbird_role') || null;
+let yieldData = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
+let failIssues = JSON.parse(localStorage.getItem(DB_FAIL_KEY) || '[]');
+let yieldChart = null, volumeChart = null;
+
+// ===== AUTH =====
+function selectRole(role) {
+  if (role === 'eero') {
+    document.getElementById('roleBtns').style.display = 'none';
+    document.getElementById('pwSection').style.display = 'block';
+    document.getElementById('pwInput').focus();
+  } else { loginAs('luxshare'); }
+}
+function verifyPassword() {
+  if (document.getElementById('pwInput').value === EERO_PW) { loginAs('eero'); }
+  else { document.getElementById('pwError').style.display = 'block'; document.getElementById('pwInput').value = ''; document.getElementById('pwInput').focus(); }
+}
+function backToRoles() {
+  document.getElementById('roleBtns').style.display = 'flex';
+  document.getElementById('pwSection').style.display = 'none';
+  document.getElementById('pwError').style.display = 'none';
+  document.getElementById('pwInput').value = '';
+}
+function loginAs(role) {
+  currentRole = role; sessionStorage.setItem('snowbird_role', role);
+  document.getElementById('loginModal').style.display = 'none';
+  updateUserBadge(); refreshAll();
+}
+function logout() {
+  sessionStorage.removeItem('snowbird_role'); currentRole = null;
+  document.getElementById('loginModal').style.display = 'flex';
+  document.getElementById('roleBtns').style.display = 'flex';
+  document.getElementById('pwSection').style.display = 'none';
+  document.getElementById('pwError').style.display = 'none';
+  document.getElementById('pwInput').value = '';
+  updateUserBadge();
+}
+function updateUserBadge() {
+  const el = document.getElementById('userInfo');
+  if (!currentRole) { el.innerHTML = ''; return; }
+  const label = currentRole === 'eero' ? 'eero Employee' : 'Luxshare Employee';
+  const cls = currentRole === 'eero' ? 'eero' : 'luxshare';
+  el.innerHTML = `<span class="user-badge ${cls}">${label}</span> <button class="btn-logout" onclick="logout()">Logout</button>`;
+}
+function isEero() { return currentRole === 'eero'; }
+function save() {
+  localStorage.setItem(DB_KEY, JSON.stringify(yieldData));
+  localStorage.setItem(DB_FAIL_KEY, JSON.stringify(failIssues));
+}
+
+// ===== FILE UPLOAD =====
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+uploadArea.addEventListener('click', () => fileInput.click());
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.style.borderColor = '#1a237e'; });
+uploadArea.addEventListener('dragleave', () => { uploadArea.style.borderColor = '#90caf9'; });
+uploadArea.addEventListener('drop', e => { e.preventDefault(); uploadArea.style.borderColor = '#90caf9'; handleFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', e => handleFiles(e.target.files));
+
+function handleFiles(files) {
+  const log = document.getElementById('importLog');
+  log.style.display = 'block';
+  let count = 0;
+  Array.from(files).forEach(file => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws);
+        const dateStr = extractDate(file.name);
+        let added = 0, skipped = 0;
+        const newRows = [];
+        rows.forEach(row => {
+          const model = row.MODEL_NAME || row.model_name || '';
+          const line = row.PDLINE_NAME || row.pdline_name || '';
+          const process = row.PROCESS_NAME || row.process_name || '';
+          const pass = parseInt(row.PASS_QTY || row.pass_qty || 0);
+          const fail = parseInt(row.FAIL_QTY || row.fail_qty || 0);
+          if (!process) return;
+          const exists = yieldData.some(d => d.date === dateStr && d.process === process && d.model === model);
+          if (exists) { skipped++; return; }
+          const fpy = (pass + fail) > 0 ? (pass / (pass + fail) * 100) : 100;
+          const entry = { date: dateStr, model, line, process, pass, fail, fpy: Math.round(fpy * 100) / 100 };
+          yieldData.push(entry);
+          newRows.push(entry);
+          added++;
+          if (fail > 0) {
+            const issueExists = failIssues.some(f => f.date === dateStr && f.process === process);
+            if (!issueExists) failIssues.push({ id: Date.now() + Math.random(), date: dateStr, process, model, line, failQty: fail, rootCause: '', action: '', status: 'OPEN' });
+          }
+        });
+        yieldData.sort((a, b) => a.date.localeCompare(b.date));
+        save();
+        log.innerHTML += `<div class="entry">✅ <b>${file.name}</b> → ${dateStr} — ${added} dòng thêm, ${skipped} trùng bỏ qua</div>`;
+        // Auto-save to Supabase
+        if (newRows.length > 0) {
+          const projectName = extractProjectName(file.name);
+          saveToSupabase(projectName, dateStr, newRows);
+        }
+        count++;
+        if (count === files.length) refreshAll();
+      } catch (err) {
+        log.innerHTML += `<div class="entry">❌ <b>${file.name}</b> — Lỗi: ${err.message}</div>`;
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function extractProjectName(filename) {
+  const base = filename.replace(/\.xlsx?$/i, '');
+  // Remove date patterns and common suffixes
+  let name = base.replace(/[-_]?\d{6,8}$/,'').replace(/[-_]?\d{4}-\d{1,2}-\d{1,2}$/,'').replace(/_/g,' ').replace(/\s+/g,' ').trim();
+  return name || 'Unknown Project';
+}
+
+function extractDate(filename) {
+  const m0 = filename.match(/(\d{8})/);
+  if (m0) { const s = m0[1]; return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`; }
+  const m1 = filename.match(/(\d{6})/);
+  if (m1) { const s = m1[1]; return `20${s.slice(0,2)}-${s.slice(2,4)}-${s.slice(4,6)}`; }
+  const m2 = filename.match(/(\d{4}-\d{2}-\d{2})/);
+  if (m2) return m2[1];
+  return new Date().toISOString().slice(0, 10);
+}
+</script>
+
+<script>
+// ===== REFRESH ALL =====
+function refreshAll() {
+  updateStats(); updateProcessFilters(); updateCharts(); updateTable(); updateFailTable();
+  ['statsRow','chartCard','tableCard','failCard'].forEach(id => {
+    document.getElementById(id).style.display = yieldData.length ? '' : 'none';
+  });
+  document.getElementById('dataInfo').textContent = yieldData.length
+    ? `${getUniqueDates().length} ngày · ${yieldData.length} records` : 'No data loaded';
+  document.getElementById('btnClearAll').style.display = isEero() ? '' : 'none';
+}
+function getUniqueDates() { return [...new Set(yieldData.map(d => d.date))].sort(); }
+function getUniqueProcesses() { return [...new Set(yieldData.map(d => d.process))].sort(); }
+
+// ===== STATS =====
+function updateStats() {
+  const dates = getUniqueDates();
+  const totalPass = yieldData.reduce((s, d) => s + d.pass, 0);
+  const totalFail = yieldData.reduce((s, d) => s + d.fail, 0);
+  const fpy = (totalPass + totalFail) > 0 ? (totalPass / (totalPass + totalFail) * 100) : 0;
+  const openFails = failIssues.filter(f => f.status === 'OPEN').length;
+  document.getElementById('statDays').textContent = dates.length;
+  document.getElementById('statTotal').textContent = totalPass.toLocaleString();
+  document.getElementById('statFail').textContent = totalFail.toLocaleString();
+  document.getElementById('statYield').textContent = fpy.toFixed(2) + '%';
+  document.getElementById('statOpen').textContent = openFails;
+  document.getElementById('statOpen').style.color = openFails > 0 ? '#c62828' : '#2e7d32';
+}
+
+// ===== PROCESS FILTERS =====
+function updateProcessFilters() {
+  const processes = getUniqueProcesses();
+  ['chartProcess', 'tableProcess'].forEach(id => {
+    const sel = document.getElementById(id);
+    const val = sel.value;
+    sel.innerHTML = '<option value="ALL">Tất cả trạm</option>';
+    processes.forEach(p => { sel.innerHTML += `<option value="${p}">${p}</option>`; });
+    sel.value = val || 'ALL';
+  });
+}
+document.getElementById('chartProcess').addEventListener('change', updateCharts);
+document.getElementById('tableProcess').addEventListener('change', updateTable);
+document.getElementById('failFilter').addEventListener('change', updateFailTable);
+
+// ===== CHARTS =====
+function updateCharts() {
+  const proc = document.getElementById('chartProcess').value;
+  const filtered = proc === 'ALL' ? yieldData : yieldData.filter(d => d.process === proc);
+  const dates = [...new Set(filtered.map(d => d.date))].sort();
+  const processes = proc === 'ALL' ? getUniqueProcesses() : [proc];
+  const colors = ['#1a237e','#c62828','#2e7d32','#f57f17','#6a1b9a','#00838f'];
+
+  if (yieldChart) yieldChart.destroy();
+  const fpyDatasets = processes.map((p, i) => {
+    const pData = filtered.filter(d => d.process === p);
+    return { label: p, data: dates.map(dt => { const row = pData.find(d => d.date === dt); return row ? row.fpy : null; }),
+      borderColor: colors[i % colors.length], backgroundColor: colors[i % colors.length] + '22', tension: 0.3, fill: false, pointRadius: 4, borderWidth: 2 };
+  });
+  yieldChart = new Chart(document.getElementById('yieldChart'), {
+    type: 'line', data: { labels: dates, datasets: fpyDatasets },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 90, max: 100.5, ticks: { callback: v => v + '%' } } },
+      plugins: { tooltip: { callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y + '%' } } } }
+  });
+
+  if (volumeChart) volumeChart.destroy();
+  const passData = dates.map(dt => filtered.filter(d => d.date === dt).reduce((s, d) => s + d.pass, 0));
+  const failData = dates.map(dt => filtered.filter(d => d.date === dt).reduce((s, d) => s + d.fail, 0));
+  volumeChart = new Chart(document.getElementById('volumeChart'), {
+    type: 'bar', data: { labels: dates, datasets: [
+      { label: 'Pass', data: passData, backgroundColor: '#4caf50' },
+      { label: 'Fail', data: failData, backgroundColor: '#ef5350' }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+  });
+}
+
+// ===== DATA TABLE =====
+function updateTable() {
+  const proc = document.getElementById('tableProcess').value;
+  const filtered = proc === 'ALL' ? yieldData : yieldData.filter(d => d.process === proc);
+  document.querySelector('#dataTable tbody').innerHTML = filtered.map(d => `
+    <tr><td>${d.date}</td><td>${d.model}</td><td>${d.line}</td><td>${d.process}</td>
+    <td>${d.pass}</td><td>${d.fail > 0 ? '<span class="badge-fail">' + d.fail + '</span>' : '<span class="badge-pass">0</span>'}</td>
+    <td>${d.fpy.toFixed(2)}%</td></tr>`).join('');
+}
+
+// ===== FAIL ISSUES TABLE =====
+function updateFailTable() {
+  const filter = document.getElementById('failFilter').value;
+  let filtered = failIssues;
+  if (filter === 'OPEN') filtered = failIssues.filter(f => f.status === 'OPEN');
+  if (filter === 'CLOSED') filtered = failIssues.filter(f => f.status === 'CLOSED');
+  document.querySelector('#failTable tbody').innerHTML = filtered.map(f => `
+    <tr class="fail-row"><td>${f.date}</td><td>${f.process}</td>
+    <td><span class="badge-fail">${f.failQty}</span></td>
+    <td><input class="fail-input" value="${escHtml(f.rootCause)}" placeholder="Nhập root cause..." onchange="updateIssue('${f.id}','rootCause',this.value)"></td>
+    <td><input class="fail-input" value="${escHtml(f.action)}" placeholder="Nhập action..." onchange="updateIssue('${f.id}','action',this.value)"></td>
+    <td>${f.status === 'OPEN' ? '<span class="badge-fail">OPEN</span>' : '<span class="badge-pass">CLOSED</span>'}</td>
+    <td>${isEero() && f.rootCause && f.action && f.status === 'OPEN' ? `<button class="btn btn-primary btn-sm" onclick="closeIssue('${f.id}')">Close</button>` : ''}
+    ${isEero() && f.status === 'CLOSED' ? `<button class="btn btn-sm" style="background:#eee" onclick="reopenIssue('${f.id}')">Reopen</button>` : ''}</td></tr>`).join('');
+}
+function escHtml(s) { return (s||'').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function updateIssue(id, field, value) { const issue = failIssues.find(f => String(f.id) === String(id)); if (issue) { issue[field] = value; save(); updateFailTable(); updateStats(); } }
+function closeIssue(id) { const issue = failIssues.find(f => String(f.id) === String(id)); if (issue) { issue.status = 'CLOSED'; save(); updateFailTable(); updateStats(); } }
+function reopenIssue(id) { const issue = failIssues.find(f => String(f.id) === String(id)); if (issue) { issue.status = 'OPEN'; save(); updateFailTable(); updateStats(); } }
+
+// ===== EXPORT =====
+function exportData() {
+  const rows = [['Date','Model','Line','Process','Pass','Fail','FPY']];
+  yieldData.forEach(d => rows.push([d.date, d.model, d.line, d.process, d.pass, d.fail, d.fpy]));
+  const csv = rows.map(r => r.join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'snowbird_yield_data.csv'; a.click();
+}
+
+// ===== CLEAR =====
+function clearAllData() {
+  if (!confirm('Xóa tất cả dữ liệu? Hành động này không thể hoàn tác.')) return;
+  yieldData = []; failIssues = []; save(); refreshAll();
+}
+
+// ===== INIT =====
+if (currentRole) { document.getElementById('loginModal').style.display = 'none'; updateUserBadge(); }
+refreshAll();
+</script>
+</body>
+</html>
